@@ -1,18 +1,29 @@
 <script setup lang="ts">
-const title = `UnHabit`
-const description = `A minimalistic habit tracker application to track and manage your daily habits with ease`
-const url = 'https://habit.shirsenud-bairagi.dev'
+const title = 'UnHabit'
+const description = 'A minimalistic habit tracker application to track and manage your daily habits with ease'
+
+const {
+  public: { meta, siteUrl },
+} = useRuntimeConfig()
 
 useHead({
-  htmlAttrs: { lang: 'en' },
+  htmlAttrs: {
+    lang: 'en',
+  },
+  link: [
+    {
+      rel: 'icon',
+      type: 'image/x-icon',
+      href: '/favicon.ico',
+    },
+  ],
 })
 
 useSeoMeta({
-  ogType: 'profile',
+  ogType: 'website',
   ogImageWidth: 1200,
   ogImageHeight: 630,
-  ogUrl: url,
-  fbAppId: 966242223397117,
+  ogUrl: siteUrl,
   twitterCard: 'summary_large_image',
   colorScheme: 'light dark',
 })
@@ -20,26 +31,25 @@ useSeoMeta({
 useSchemaOrg([
   defineWebPage({
     datePublished: new Date(2025, 0, 30).toISOString(),
-    dateModified: new Date(2025, 0, 31).toISOString(),
+    dateModified: meta.buildTime || new Date().toISOString(),
     author: 'Shirsendu Bairagi',
   }),
   defineWebSite({
-    url: url,
+    url: siteUrl,
     name: title,
-    description: description,
+    description,
   }),
 ])
 </script>
 
 <template>
   <NuxtRouteAnnouncer />
-  <NuxtPwaManifest />
   <NuxtPwaAssets />
   <NuxtLoadingIndicator color="#98DA8B" />
   <NuxtLayout>
     <NuxtPage />
   </NuxtLayout>
-  <AppInstallPrompt />
+  <LazyAppInstallPrompt hydrate-on-idle />
 </template>
 
 <style lang="postcss">
@@ -67,5 +77,15 @@ useSchemaOrg([
   &:active {
     @apply scale-95;
   }
+}
+
+.dropdown {
+  @apply mt-1 flex select-none flex-col rounded-xl border border-white/5 text-sm text-white/80;
+  background: hsla(0, 0%, 100%, 0.05);
+  box-shadow:
+    0 24px 32px -12px hsla(0, 0%, 7%, 0.1),
+    inset 2px 4px 16px 0 hsla(0, 0%, 97%, 0.06);
+  -webkit-backdrop-filter: blur(50px);
+  backdrop-filter: blur(50px);
 }
 </style>

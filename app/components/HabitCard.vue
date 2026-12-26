@@ -1,21 +1,34 @@
 <script setup lang="ts">
+import DOMPurify from 'dompurify'
 import { marked } from 'marked'
-import { isSameDay, parseISO, format } from 'date-fns'
+import { format, isSameDay, parseISO } from 'date-fns'
+import type { Habit } from '~~/shared/types'
+
 const queryCache = useQueryCache()
 
 defineProps<{ habit: Habit }>()
 
-const renderMarkdown = (text: string) => marked(text)
+const renderMarkdown = (text: string) => {
+  const html = marked.parse(text, { async: false })
+  return import.meta.client ? DOMPurify.sanitize(html) : html.replace(/<[^>]*>/g, '')
+}
 
-const getCompletionRate = (habit: Habit) => Math.round((habit.completeDays.length / 40) * 100)
+const getCompletionRate = (habit: Habit) => Math.min(100, Math.round((habit.completeDays.length / 40) * 100))
 
 const openHabitModal = ref(false)
+const menuOpen = ref(false)
+const menuRoot = ref<HTMLElement | null>(null)
+
+onClickOutside(menuRoot, () => {
+  menuOpen.value = false
+})
 
 // Delete habit
 const confirmDeleteModal = ref(false)
 const confirmationText = ref('')
 
 const openDeleteConfirmation = () => {
+  menuOpen.value = false
   confirmDeleteModal.value = true
 }
 
@@ -25,9 +38,11 @@ const closeDeleteConfirmation = () => {
 }
 
 const { mutate: deleteHabit } = useMutation({
-  mutation: (habit: Habit) => $fetch(`/api/habits/${habit.id}`, { method: 'DELETE' }),
+  mutation: (habit: Habit) => $fetch<Habit>(`/api/habit/${habit.id}`, { method: 'DELETE' }),
 
   async onSuccess() {
+    closeDeleteConfirmation()
+    openHabitModal.value = false
     await queryCache.invalidateQueries({ key: ['habits'] })
   },
 })
@@ -37,13 +52,14 @@ const editingHabit = ref<number | null>(null)
 const edit = ref<{ title: string; description: string }>({ title: '', description: '' })
 
 const editHabit = (habit: Habit) => {
+  menuOpen.value = false
   editingHabit.value = habit.id
   edit.value = { title: habit.title, description: habit.description || '' }
 }
 
 const { mutate: saveHabit } = useMutation({
   mutation: () =>
-    $fetch(`/api/habits/${editingHabit.value}`, {
+    $fetch<Habit>(`/api/habit/${editingHabit.value}`, {
       method: 'PATCH',
       body: {
         title: edit.value.title,
@@ -65,11 +81,10 @@ const isTodayCompleted = (habit: Habit) => habit.completeDays.some((day) => isSa
 
 const { mutate: toggleTodayCompletion } = useMutation({
   mutation: (habit: Habit) => {
-    const isCompletedToday = habit.completeDays.some((day) => isSameDay(parseISO(day), new Date()))
-
+    const isCompletedToday = isTodayCompleted(habit)
     const updatedCompleteDays = isCompletedToday ? habit.completeDays.filter((day) => !isSameDay(parseISO(day), new Date())) : [...habit.completeDays, format(new Date(), 'yyyy-MM-dd')]
 
-    return $fetch(`/api/habits/${habit.id}`, {
+    return $fetch<Habit>(`/api/habit/${habit.id}`, {
       method: 'PATCH',
       body: {
         completeDays: updatedCompleteDays,
@@ -77,9 +92,9 @@ const { mutate: toggleTodayCompletion } = useMutation({
     })
   },
 
-  async onSuccess(habit) {
+  async onSuccess(updated) {
     await queryCache.invalidateQueries({ key: ['habits'] })
-    if (habit.completeDays.some((day) => isSameDay(parseISO(day), new Date()))) {
+    if (updated?.completeDays?.some((day) => isSameDay(parseISO(day), new Date()))) {
       startConfettiAnimation()
     }
   },
@@ -89,107 +104,107 @@ const { mutate: toggleTodayCompletion } = useMutation({
 <template>
   <ContentBox class="mx-4 mb-4 flex cursor-pointer gap-3 bg-neutral-400/5 p-3 transition hover:bg-white/5" @click="openHabitModal = true">
     <div class="flex flex-1 flex-col justify-center gap-1">
-      <div class="text-md font-medium text-white">{{ habit.title }}</div>
-      <div class="line-clamp-3 text-xs text-white/70" v-html="renderMarkdown(habit.description || '')"></div>
+      <div class="text-base font-medium text-white">{{ habit.title }}</div>
+      <div class="line-clamp-3 text-xs text-white/70" v-html="renderMarkdown(habit.description || '')" />
     </div>
     <HabitHeatmap :habit="habit" :habit-days="49" />
   </ContentBox>
-  <UModal v-model="openHabitModal" :ui="{ container: 'items-center', background: '', shadow: '', overlay: { base: 'backdrop-blur-2xl', background: 'bg-white/5 dark:bg-black/60' } }">
+
+  <BaseModal v-model="openHabitModal" max-width-class="max-w-lg">
     <div class="flex flex-col gap-4">
       <ContentBox class="flex flex-col gap-2.5 bg-white/10 p-2.5 dark:bg-neutral-400/5">
-        <div class="flex w-full items-center justify-between gap-2.5 px-0.5 text-white/25 dark:text-white/15">
+        <div class="flex w-full items-center justify-between gap-2.5 px-0.5 text-white/40">
           <div class="text-xs">
             Completion Rate:
             <strong>{{ getCompletionRate(habit) }}%</strong>
           </div>
-          <UProgress
-            :value="getCompletionRate(habit)"
-            size="xs"
-            :ui="{
-              wrapper: 'flex-1',
-              progress: {
-                color: 'text-white/25 dark:text-white/15',
-                track:
-                  '[&::-webkit-progress-bar]:bg-white/10 [&::-webkit-progress-bar]:dark:bg-white/5 [@supports(selector(&::-moz-progress-bar))]:bg-white/10 [@supports(selector(&::-moz-progress-bar))]:dark:bg-white/5',
-              },
-            }" />
+          <div class="h-1 flex-1 overflow-hidden rounded-full bg-white/10">
+            <div class="h-full rounded-full bg-sky-400 transition-all" :style="{ width: `${getCompletionRate(habit)}%` }" />
+          </div>
           <div class="text-xs">
             Today:
-            <strong>
-              {{ isTodayCompleted(habit) ? 'Completed' : 'Pending' }}
-            </strong>
+            <strong>{{ isTodayCompleted(habit) ? 'Completed' : 'Pending' }}</strong>
           </div>
         </div>
         <HabitHeatmap :habit="habit" :habit-days="343" />
       </ContentBox>
+
       <div class="flex flex-col gap-4 px-3 text-white">
         <div class="flex items-center justify-between gap-3">
-          <UInput v-if="editingHabit === habit.id" v-model="edit.title" :ui="{ wrapper: 'flex-1', rounded: 'rounded-full', size: { sm: 'text-sm font-semibold' } }" />
+          <input v-if="editingHabit === habit.id" v-model="edit.title" class="flex-1 rounded-full bg-white/10 px-4 py-1.5 text-sm font-semibold text-white outline-none focus:bg-white/15" />
           <div v-else class="text-xl font-semibold">{{ habit.title }}</div>
           <div class="flex items-center gap-3">
             <button
               class="button px-2.5 py-1.5 font-semibold outline-none"
               :class="isTodayCompleted(habit) ? 'bg-white/10 hover:bg-white/25' : 'bg-sky-500 hover:bg-sky-400 dark:bg-sky-400 dark:text-sky-950 dark:hover:bg-sky-300'"
               @click="toggleTodayCompletion(habit)">
-              <UIcon v-if="!isTodayCompleted(habit)" name="i-heroicons-check-16-solid" class="h-5 w-5" />
+              <NuxtIcon v-if="!isTodayCompleted(habit)" name="heroicons:check-16-solid" class="h-5 w-5" />
               {{ isTodayCompleted(habit) ? 'Undo' : 'Complete' }}
             </button>
 
-            <UPopover :popper="{ placement: 'bottom-end' }" :ui="{ background: '', shadow: '', ring: '' }">
-              <button class="button bg-white/10 p-1.5 hover:bg-white/25">
-                <UIcon name="i-heroicons-ellipsis-horizontal-20-solid" class="h-5 w-5" />
+            <div ref="menuRoot" class="relative">
+              <button class="button bg-white/10 p-1.5 hover:bg-white/25" aria-label="Habit options" @click="menuOpen = !menuOpen">
+                <NuxtIcon name="heroicons:ellipsis-horizontal-20-solid" class="h-5 w-5" />
               </button>
-              <template #panel>
-                <div class="dropdown">
-                  <div class="m-1 flex cursor-pointer items-center gap-3 rounded-lg p-2 transition hover:bg-black/30" @click="editHabit(habit)">
-                    <UIcon name="i-heroicons-pencil-square-20-solid" class="h-5 w-5" />
+              <Transition name="fade">
+                <div v-if="menuOpen" class="dropdown absolute right-0 top-full z-30 min-w-32">
+                  <button class="m-1 flex cursor-pointer items-center gap-3 rounded-lg p-2 text-left transition hover:bg-black/30" @click="editHabit(habit)">
+                    <NuxtIcon name="heroicons:pencil-square-20-solid" class="h-5 w-5" />
                     <span>Edit</span>
-                  </div>
-                  <div class="border-b border-white/5"></div>
-                  <div class="m-1 flex cursor-pointer items-center gap-3 rounded-lg p-2 transition hover:bg-black/30 dark:text-red-500 dark:hover:bg-red-900/30" @click="openDeleteConfirmation(habit)">
-                    <UIcon name="i-heroicons-trash-20-solid" class="h-5 w-5" />
+                  </button>
+                  <div class="border-b border-white/5" />
+                  <button class="m-1 flex cursor-pointer items-center gap-3 rounded-lg p-2 text-left text-red-500 transition hover:bg-red-900/30" @click="openDeleteConfirmation">
+                    <NuxtIcon name="heroicons:trash-20-solid" class="h-5 w-5" />
                     <span>Delete</span>
-                  </div>
+                  </button>
                 </div>
-              </template>
-            </UPopover>
+              </Transition>
+            </div>
           </div>
         </div>
+
         <ContentBox class="flex flex-col gap-2 bg-white/10 p-4 backdrop-blur-2xl dark:bg-neutral-200/5">
-          <div class="text-xs font-medium text-white/50">{{ format(habit.createdAt, 'MMM d, yyyy') }}</div>
-          <UTextarea v-if="editingHabit === habit.id" v-model="edit.description" autoresize />
-          <div v-else class="prose prose-sm prose-invert" v-html="renderMarkdown(habit.description || '')"></div>
+          <div class="text-xs font-medium text-white/50">{{ format(new Date(habit.createdAt), 'MMM d, yyyy') }}</div>
+          <textarea v-if="editingHabit === habit.id" v-model="edit.description" rows="4" class="w-full resize-none rounded-xl bg-white/10 p-3 text-sm text-white outline-none focus:bg-white/15" />
+          <div v-else class="text-sm text-white/90" v-html="renderMarkdown(habit.description || '')" />
         </ContentBox>
-        <div v-if="editingHabit === habit.id" class="flex items-center justify-between">
-          <div></div>
-          <div class="flex gap-2">
-            <UButton :ui="{ rounded: 'rounded-full' }" color="white" variant="link" @click="cancelEdit">Cancel</UButton>
-            <UButton :ui="{ rounded: 'rounded-full' }" trailing @click="saveHabit">Save changes</UButton>
-          </div>
+
+        <div v-if="editingHabit === habit.id" class="flex items-center justify-end gap-2">
+          <button class="rounded-full px-3 py-1.5 text-sm text-white/70 transition hover:text-white" @click="cancelEdit">Cancel</button>
+          <button class="button bg-sky-400 px-3 py-1.5 font-semibold text-sky-950 hover:bg-sky-300" @click="() => saveHabit()">Save changes</button>
         </div>
       </div>
     </div>
-    <UModal v-model="confirmDeleteModal" :ui="{ width: 'w-80', rounded: 'rounded-2xl' }">
-      <UCard :ui="{ ring: '', divide: 'divide-y divide-gray-100 dark:divide-gray-800' }">
-        <template #header>
-          <div class="flex items-center justify-between">
-            <h3 class="text-base font-semibold leading-6 text-gray-900 dark:text-white">Are you sure?</h3>
-            <UButton color="gray" variant="ghost" icon="i-heroicons-x-mark-20-solid" class="-my-1" @click="closeDeleteConfirmation" />
-          </div>
-        </template>
-        <div class="flex flex-col gap-4">
-          <p v-if="habit.completeDays.length > 1" class="text-sm text-red-500">
-            Warning: This habit has been completed for {{ habit.completeDays.length }} days. Deleting it will remove all progress.
-          </p>
-          <p class="text-sm text-neutral-400">
-            To confirm deletion, please type
-            <strong>DELETE</strong>
-            in the box below.
-          </p>
-          <UInput v-model="confirmationText" color="red" placeholder="Type DELETE here..." />
-          <UButton block color="red" :disabled="confirmationText.toLowerCase() !== 'delete'" @click="deleteHabit(habit)">I understand, delete this habit</UButton>
-        </div>
-      </UCard>
-    </UModal>
-  </UModal>
+  </BaseModal>
+
+  <BaseModal v-model="confirmDeleteModal" max-width-class="max-w-xs">
+    <div class="rounded-2xl border border-white/10 bg-neutral-900/95 p-5 text-white shadow-xl">
+      <div class="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
+        <h3 class="text-base font-semibold">Are you sure?</h3>
+        <button class="rounded-full p-1 text-white/60 transition hover:bg-white/10 hover:text-white" @click="closeDeleteConfirmation">
+          <NuxtIcon name="heroicons:x-mark-20-solid" class="h-5 w-5" />
+        </button>
+      </div>
+      <div class="flex flex-col gap-4">
+        <p v-if="habit.completeDays.length >= 1" class="text-sm text-red-400">
+          Warning: This habit has been completed for {{ habit.completeDays.length }} {{ habit.completeDays.length === 1 ? 'day' : 'days' }}. Deleting it will remove all progress.
+        </p>
+        <p class="text-sm text-neutral-400">
+          To confirm deletion, please type
+          <strong class="text-white">DELETE</strong>
+          in the box below.
+        </p>
+        <input
+          v-model="confirmationText"
+          placeholder="Type DELETE here..."
+          class="w-full rounded-xl border border-red-500/40 bg-white/5 px-3 py-2 text-sm text-white outline-none focus:border-red-400" />
+        <button
+          class="w-full rounded-xl bg-red-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40"
+          :disabled="confirmationText.toLowerCase() !== 'delete'"
+          @click="deleteHabit(habit)">
+          I understand, delete this habit
+        </button>
+      </div>
+    </div>
+  </BaseModal>
 </template>

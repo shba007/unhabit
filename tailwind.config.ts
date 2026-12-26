@@ -1,9 +1,10 @@
 import type { Config } from 'tailwindcss'
 
 export default <Partial<Config>>{
-  content: ['components/**/*.{vue,js,ts}', 'layouts/**/*.vue', 'pages/**/*.vue', 'App.{js,ts,vue}', 'app.{js,ts,vue}', 'Error.{js,ts,vue}', 'error.{js,ts,vue}', 'content/**/*.md'],
+  content: ['app/components/**/*.{vue,js,ts}', 'app/layouts/**/*.vue', 'app/pages/**/*.vue', 'app/app.vue', 'app/error.vue', 'app/composables/**/*.{js,ts}'],
   darkMode: 'class',
   theme: {
     extend: {},
   },
+  plugins: [],
 }

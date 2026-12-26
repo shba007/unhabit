@@ -1,63 +1,76 @@
 <script setup lang="ts">
-import { z } from 'zod'
-import type { FormSubmitEvent } from '#ui/types'
+import { habitCreateSchema, type HabitCreateInput } from '~~/shared/types/habit'
+import type { Habit } from '~~/shared/types'
 
-const schema = z.object({
-  title: z.string().min(1, 'Title is required').max(100, 'Title cannot exceed 100 characters'),
-  description: z.string().min(1, 'Description is required').max(1000, 'Description cannot exceed 1000 characters'),
-})
-
-type Schema = z.output<typeof schema>
-
-const formState = reactive<Schema>({
+const formState = reactive<HabitCreateInput>({
   title: '',
   description: '',
 })
 
+const errors = reactive<{ title?: string; description?: string; submit?: string }>({})
+
 const queryCache = useQueryCache()
 const emit = defineEmits<{
-  (e: 'habitAdded'): void
+  habitAdded: []
 }>()
 
-const { mutate: addHabit } = useMutation({
-  mutation: (data: Schema) => {
-    return $fetch('/api/habits', {
+const { mutate: addHabit, isLoading } = useMutation({
+  mutation: (data: HabitCreateInput) =>
+    $fetch<Habit>('/api/habit', {
       method: 'POST',
       body: data,
-    }) as Promise<Habit>
-  },
+    }),
 
   async onSuccess() {
+    formState.title = ''
+    formState.description = ''
+    errors.submit = undefined
     await queryCache.invalidateQueries({ key: ['habits'] })
     emit('habitAdded')
   },
 
-  onSettled() {
-    formState.title = ''
-    formState.description = ''
+  onError() {
+    errors.submit = 'Failed to create habit. Please try again.'
   },
 })
 
-async function onSubmit(event: FormSubmitEvent<Schema>) {
-  addHabit(event.data)
+function onSubmit() {
+  errors.title = undefined
+  errors.description = undefined
+  errors.submit = undefined
+
+  const result = habitCreateSchema.safeParse(formState)
+  if (!result.success) {
+    const fieldErrors = result.error.flatten().fieldErrors
+    errors.title = fieldErrors.title?.[0]
+    errors.description = fieldErrors.description?.[0]
+    return
+  }
+
+  addHabit(result.data)
 }
 </script>
 
 <template>
-  <div class="p-8">
-    <UForm :schema="schema" :state="formState" class="flex flex-col gap-4" @submit="onSubmit">
-      <UFormGroup name="title">
+  <div class="rounded-3xl bg-neutral-900/90 p-8 text-white backdrop-blur-2xl">
+    <form class="flex flex-col gap-4" @submit.prevent="onSubmit">
+      <div class="flex flex-col gap-1">
         <div class="input-container">
           <input v-model="formState.title" placeholder="Title..." />
         </div>
-      </UFormGroup>
-      <UFormGroup name="description">
+        <p v-if="errors.title" class="px-2 text-xs text-red-400">{{ errors.title }}</p>
+      </div>
+      <div class="flex flex-col gap-1">
         <div class="input-container">
-          <textarea v-model="formState.description" rows="5" placeholder="Description (Markdown supported)..."></textarea>
+          <textarea v-model="formState.description" rows="5" placeholder="Description (Markdown supported)..." />
         </div>
-      </UFormGroup>
-      <button type="submit" class="button bg-sky-400 px-2.5 py-3 font-semibold text-sky-950 outline-none hover:bg-sky-300">Add Habit</button>
-    </UForm>
+        <p v-if="errors.description" class="px-2 text-xs text-red-400">{{ errors.description }}</p>
+      </div>
+      <p v-if="errors.submit" class="px-2 text-xs text-red-400">{{ errors.submit }}</p>
+      <button type="submit" :disabled="isLoading" class="button bg-sky-400 px-2.5 py-3 font-semibold text-sky-950 outline-none hover:bg-sky-300 disabled:opacity-50">
+        {{ isLoading ? 'Adding...' : 'Add Habit' }}
+      </button>
+    </form>
   </div>
 </template>
 
@@ -81,30 +94,5 @@ textarea {
 
 textarea {
   resize: none;
-  --sb-track-color: rgba(0, 0, 0, 0);
-  --sb-thumb-color: #666;
-  --sb-size: 12px;
-}
-
-textarea::-webkit-scrollbar {
-  width: var(--sb-size);
-}
-
-textarea::-webkit-scrollbar-track {
-  background: var(--sb-track-color);
-  margin-top: 10px;
-  margin-bottom: 10px;
-}
-
-textarea::-webkit-scrollbar-thumb {
-  background: var(--sb-thumb-color);
-  border-radius: 12px;
-  border: 4px solid #242724;
-}
-
-textarea {
-  &:focus::-webkit-scrollbar-thumb {
-    border: 4px solid #333633;
-  }
 }
 </style>

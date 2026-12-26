@@ -1,4 +1,5 @@
-import { format, subDays, isThisYear } from 'date-fns'
+import { format, isThisYear, parseISO, subDays } from 'date-fns'
+import type { Day, Week } from '~~/shared/types'
 
 export const generateWeeks = (daysCount = 49): Week[] => {
   const days: Day[] = Array.from({ length: daysCount }, (_, i) => {
@@ -15,5 +16,6 @@ export const generateWeeks = (daysCount = 49): Week[] => {
 }
 
 export const formatDate = (date: string): string => {
-  return isThisYear(new Date(date)) ? format(new Date(date), 'MMMM d') : format(new Date(date), 'MMMM d, yyyy')
+  const parsed = parseISO(date)
+  return isThisYear(parsed) ? format(parsed, 'MMMM d') : format(parsed, 'MMMM d, yyyy')
 }

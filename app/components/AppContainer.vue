@@ -9,7 +9,7 @@
 
 <style scoped>
 .wrapper {
-  @apply relative flex h-dvh items-center justify-center;
+  @apply relative flex h-dvh items-center justify-center overflow-hidden;
 }
 
 .container {
@@ -17,7 +17,7 @@
 }
 
 .background {
-  @apply absolute h-dvh w-screen bg-cover bg-center blur transition-opacity duration-300;
+  @apply absolute inset-0 h-dvh w-full bg-cover bg-center blur transition-opacity duration-300;
   background-image: url('/images/background.jpg');
 }
 </style>
